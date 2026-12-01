@@ -201,3 +201,14 @@ On 2026-11-26 the sheet had 283 rows (41 series sections, from 1919 to 2009). Th
 - Exclusion words are blunt. A title like "World Series Game 4 ticket stub, Mantle card back" would be dropped.
 - The sheet is read with `FORMATTED_VALUE`. Checkbox cells read as `TRUE`/`FALSE`, and both are handled.
 - No data is cached. Each page load and each **Re-read sheet** makes one Sheets API call.
+
+## Same-game ticket check (want list × watchlist × owned tickets)
+
+`/admin/want-list` and `/admin/auction-watchlist` both cross-check every **ticket-bearing purchase lot** (title mentions a ticket/stub) from the static want list (`src/data/wantlist.json`) and `auction_watchlist_lots`. Price comps (`auction_price_comps`) are never included.
+
+- **Game identity** comes only from the title (`parseTicketLotGames` in `src/lib/sameGameTickets.js`): one MLB World Series year + explicit `Game N` / `Games 1 and 2` → `ws:<year>:<game>`; an exact calendar date with a 4-digit year (`July 6, 1941`, `July 6 and 7, 1941`, `10/8/1956`, `1956-10-08`) → `date:<YYYY-MM-DD>`. Ticket + program pairs are supported. Collections, `(N)` counts, trios, year/game ranges, phantom/reprint tickets, season tickets, other "World Series" events, conflicting game numbers, 2-digit years and impossible dates are **Needs review** — no ownership claim is made for them.
+- **Owned tickets**: `item_tickets` and non-phantom `ticket_sheet_games` (via `item_ticket_sheets`), hidden items included, read with the Clerk-JWT client (`useOwnedTicketGames`). Keys come from `game_context`: `ws:` from `game_type = 'world_series'` + `season_year` + `series_game_number`; `date:` from `game_date`. An owned game_context with both keys makes them aliases, so a date-titled lot matches a WS-titled lot for the same game. Sold items show as "sold", not as owned. Date matches mean *same date* (a doubleheader counts as one).
+- **Physical lot identity** is `<house>:<lotId>` (via `parseLotUrl`), so the same lot on both lists is shown as "Same lot also on …", never as a duplicate. Other lots for the same game are **same-game lots** (bidding state isn't known).
+- **Honesty**: "No owned ticket on record" only appears when the owned lookup succeeded; while loading it says "Checking", on error "Ownership unknown" with the error and a Retry. A watchlist load error on the want list is shown too.
+- **UI**: a *Same-game tickets* panel (counts + every warning, independent of search/filters + a "needs review" list) on both pages; a *Same Game* column in the want-list table; a status box on each ticket watchlist card. Owned items link to `/admin/dashboard?item=<id>`; lots link to their auction pages.
+- **Checks**: `node scripts/check-same-game-tickets.mjs` (title parsing, game keys, lot identity, duplicate grouping, error states, real want list sanity).

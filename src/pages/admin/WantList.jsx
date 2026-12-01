@@ -1,10 +1,18 @@
-import { useState, useMemo } from 'react'
+import { Fragment, useState, useMemo } from 'react'
 import styled from 'styled-components'
 import wantlistData from '../../data/wantlist.json'
 import { PriceCompsSection } from '../../components/admin/priceComps/PriceCompsSection'
+import { SameGamePanel } from '../../components/admin/sameGame/SameGamePanel'
+import { SameGameLotStatus } from '../../components/admin/sameGame/SameGameLotStatus'
+import { useAuctionWatchlist } from '../../hooks/useAuctionWatchlist'
+import { useOwnedTicketGames } from '../../hooks/useOwnedTicketGames'
+import { buildSameGameReport, fromWantLot, fromWatchLot } from '../../lib/sameGameTickets'
 
 // Read-only view of the static want list (src/data/wantlist.json), followed by
 // the separate, private Price Comps section (Supabase auction_price_comps).
+// Ticket lots are cross-checked against owned tickets and the private auction
+// watchlist (src/lib/sameGameTickets.js); price comps are not purchase targets
+// and are never part of that check.
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -125,7 +133,7 @@ const Table = styled.table`
   width: 100%;
   border-collapse: collapse;
   white-space: nowrap;
-  min-width: 1400px;
+  min-width: 1700px;
 `
 
 const Th = styled.th`
@@ -223,6 +231,12 @@ const TitleLink = styled.a`
   transition: color var(--transition-base);
 
   &:hover { color: var(--color-primary); }
+`
+
+const SameGameCell = styled(Td)`
+  min-width: 18rem;
+  max-width: 26rem;
+  white-space: normal;
 `
 
 const Muted = styled.span`
@@ -387,7 +401,7 @@ function SortableTh({ col, sort, onSort }) {
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
-function LotRow({ lot }) {
+function LotRow({ lot, sameGame }) {
   const must = isMust(lot)
   const estimate = cleanEstimate(lot.expected_price)
   const bid = formatBid(lot.current_bid)
@@ -397,6 +411,7 @@ function LotRow({ lot }) {
       <Td>
         <TitleLink href={lot.url} target="_blank" rel="noopener noreferrer">{lot.title}</TitleLink>
       </Td>
+      <SameGameCell $dim={!sameGame}>{sameGame ? <SameGameLotStatus entry={sameGame} /> : DASH}</SameGameCell>
       <Td>{lot.auction_house}</Td>
       <Td $dim={lot.current_bid == null}>
         {bid === DASH ? DASH : <AmountText>{bid}</AmountText>}
@@ -424,6 +439,15 @@ export default function WantList() {
   const [search, setSearch] = useState('')
   const [importance, setImportance] = useState('all')
   const [sort, setSort] = useState(DEFAULT_SORT)
+  const owned = useOwnedTicketGames()
+  const { status: ownedStatus, links: ownedLinks } = owned
+  const watchlist = useAuctionWatchlist()
+
+  // Want-list ticket lots vs owned tickets + every want-list / watchlist lot (unfiltered).
+  const sameGame = useMemo(() => buildSameGameReport({
+    lots: [...wantlistData.map(fromWantLot), ...watchlist.lots.map(fromWatchLot)],
+    owned: { status: ownedStatus, links: ownedLinks },
+  }), [watchlist.lots, ownedStatus, ownedLinks])
 
   const totalCount = wantlistData.length
   const mustCount = useMemo(() => wantlistData.filter(isMust).length, [])
@@ -457,6 +481,14 @@ export default function WantList() {
         </Summary>
       </PageHeading>
 
+      <SameGamePanel
+        report={sameGame}
+        source="want"
+        owned={owned}
+        extraErrors={watchlist.error ? [`Couldn’t load the auction watchlist: ${watchlist.error} Same-game lots on the watchlist aren’t checked.`] : []}
+        extraNotes={watchlist.loading ? ['Loading the auction watchlist — same-game watchlist lots will appear when it loads.'] : []}
+      />
+
       <Controls>
         <SearchBox>
           <span className="material-symbols-outlined">search</span>
@@ -479,13 +511,18 @@ export default function WantList() {
         <Table>
           <thead>
             <tr>
-              {COLUMNS.map(col => <SortableTh key={col.key} col={col} sort={sort} onSort={handleSort} />)}
+              {COLUMNS.map(col => (
+                <Fragment key={col.key}>
+                  <SortableTh col={col} sort={sort} onSort={handleSort} />
+                  {col.key === 'title' && <Th scope="col">Same Game</Th>}
+                </Fragment>
+              ))}
             </tr>
           </thead>
           <tbody>
             {lots.length === 0 ? (
-              <StatusRow><td colSpan={COLUMNS.length}>No lots match</td></StatusRow>
-            ) : lots.map(lot => <LotRow key={lot.id} lot={lot} />)}
+              <StatusRow><td colSpan={COLUMNS.length + 1}>No lots match</td></StatusRow>
+            ) : lots.map(lot => <LotRow key={lot.id} lot={lot} sameGame={sameGame.entries.get(`want:${lot.id}`)} />)}
           </tbody>
         </Table>
       </TableWrap>

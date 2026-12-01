@@ -8,6 +8,10 @@ import { WatchlistToolbar } from '../../components/admin/watchlist/WatchlistTool
 import { AuctionGroup } from '../../components/admin/watchlist/AuctionGroup'
 import { WsOpportunitiesPanel } from '../../components/admin/watchlist/WsOpportunitiesPanel'
 import { GhostBtn, StateBox } from '../../components/admin/watchlist/styles'
+import { SameGamePanel } from '../../components/admin/sameGame/SameGamePanel'
+import { useOwnedTicketGames } from '../../hooks/useOwnedTicketGames'
+import { buildSameGameReport, fromWantLot, fromWatchLot } from '../../lib/sameGameTickets'
+import wantlistData from '../../data/wantlist.json'
 
 const Page = styled.div`
   padding: var(--space-6) var(--space-4);
@@ -72,6 +76,14 @@ export default function AuctionWatchlist() {
   const [refreshing, setRefreshing] = useState(false)
   const [refreshMsg, setRefreshMsg] = useState(null)
   const autoRefreshed = useRef(false)
+  const owned = useOwnedTicketGames()
+  const { status: ownedStatus, links: ownedLinks } = owned
+
+  // Watchlist ticket lots vs owned tickets + every watchlist / want-list lot (unfiltered).
+  const sameGame = useMemo(() => buildSameGameReport({
+    lots: [...lots.map(fromWatchLot), ...wantlistData.map(fromWantLot)],
+    owned: { status: ownedStatus, links: ownedLinks },
+  }), [lots, ownedStatus, ownedLinks])
 
   // Local countdown tick — once a minute.
   useEffect(() => {
@@ -167,6 +179,7 @@ export default function AuctionWatchlist() {
         <StateBox><span className="material-symbols-outlined">gavel</span>No lots yet. Use “Add lot” to paste a lot URL.</StateBox>
       ) : (
         <>
+          <SameGamePanel report={sameGame} source="watch" owned={owned} />
           <WsOpportunitiesPanel lots={lots} now={now} />
           <WatchlistToolbar
             search={search}
@@ -186,6 +199,7 @@ export default function AuctionWatchlist() {
                   onRemove={removeLot}
                   onManualPrice={setManualPrice}
                   onTogglePriority={handleTogglePriority}
+                  sameGameEntries={sameGame.entries}
                 />
               ))}
           </Stack>

@@ -5,6 +5,7 @@ import { Badge, GhostBtn, IconBtn } from './styles'
 import { LotPrice } from './LotPrice'
 import { LotClosing } from './LotClosing'
 import { ManualPriceForm } from './ManualPriceForm'
+import { SameGameLotStatus } from '../sameGame/SameGameLotStatus'
 
 const Card = styled.article`
   display: flex;
@@ -85,6 +86,12 @@ const Stats = styled.div`
   background-color: var(--color-surface);
 `
 
+const SameGameBox = styled.div`
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: ${({ $warn }) => ($warn ? 'rgba(147, 0, 10, 0.18)' : 'var(--color-surface)')};
+`
+
 const Notice = styled.p`
   font-size: 0.6875rem;
   line-height: 1.5;
@@ -102,7 +109,7 @@ const Spacer = styled.span` flex: 1; `
 
 const STATUS_NOTICE = { blocked: 'error', error: 'error', unsupported: 'muted' }
 
-export function WatchlistLotCard({ lot, now, onRemove, onManualPrice, onTogglePriority }) {
+export function WatchlistLotCard({ lot, now, onRemove, onManualPrice, onTogglePriority, sameGame }) {
   const [editingPrice, setEditingPrice] = useState(false)
   const [busy, setBusy] = useState(false)
   const house = HOUSES[lot.house]
@@ -140,6 +147,12 @@ export function WatchlistLotCard({ lot, now, onRemove, onManualPrice, onTogglePr
         <LotPrice lot={lot} now={now} />
         <LotClosing lot={lot} now={now} />
       </Stats>
+
+      {sameGame && (
+        <SameGameBox $warn={sameGame.hasWarning}>
+          <SameGameLotStatus entry={sameGame} />
+        </SameGameBox>
+      )}
 
       {noticeTone && lot.last_error && (
         <Notice $tone={noticeTone}>

@@ -53,7 +53,7 @@ const Grid = styled.div`
   @media (min-width: 1280px) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 `
 
-export function AuctionGroup({ group, now, onRemove, onManualPrice, onTogglePriority }) {
+export function AuctionGroup({ group, now, onRemove, onManualPrice, onTogglePriority, sameGameEntries }) {
   const house = HOUSES[group.house]
   const firstCloseIso = Number.isFinite(group.firstClose) ? new Date(group.firstClose).toISOString() : null
   const remaining = formatRemaining(firstCloseIso, now)
@@ -88,6 +88,7 @@ export function AuctionGroup({ group, now, onRemove, onManualPrice, onTogglePrio
             onRemove={onRemove}
             onManualPrice={onManualPrice}
             onTogglePriority={onTogglePriority}
+            sameGame={sameGameEntries?.get(`watch:${lot.id}`)}
           />
         ))}
       </Grid>

@@ -70,6 +70,7 @@ src/
 │       ├── GameLookupResults.jsx # MLB lookup results list with clickable game cards
 │       ├── TeamSelect.jsx       # Searchable MLB team dropdown (current + historical)
 │       ├── priceComps/         # Want List Price Comps (private, auction_price_comps): PriceCompsSection, PriceCompCard, CompFinalPrice, RecordResultForm, AddCompForm
+│       ├── sameGame/           # Same-game ticket check (want list + watchlist): SameGamePanel (summary + all warnings), SameGameLotStatus (per-lot cell / card)
 │       ├── watchlist/          # Auction watchlist UI: AuctionGroup, WatchlistLotCard, LotPrice, LotClosing, ManualPriceForm, AddLotForm, WatchlistToolbar, WsOpportunitiesPanel + WsOpportunityGame (missing WS ticket matches), styles.js
 │       └── itemTypes/          # Type-specific field components
 │           ├── index.js        # Registry mapping type → component
@@ -92,6 +93,7 @@ src/
 │   ├── itemTypeConfig.js       # Item type metadata, empty forms, serialization
 │   ├── auctionWatchlist.js     # Watchlist house registry, strict lot-URL allow-list validation, time-zone/countdown/price formatting
 │   ├── priceComps.js           # Price comp helpers: price-basis labels, verified/pending, https URL + dollar validation, sort
+│   ├── sameGameTickets.js      # Pure lot-title → game keys (WS year+game / exact date), owned-ticket fetch, same-game report for purchase lots
 │   ├── wsTicketOpportunities.js # Pure lot-title → World Series year/game matcher + cross-reference with sheet "Don't Have" games
 │   ├── worldSeries.js          # Yankees WS completion: YANKEES_WS_GAMES, fetch ticket/sheet links, buildYankeesWsSeries (shared by Museum + admin Dashboard)
 │   └── mlbApi.js               # MLB Stats API client — team data, fetch, game parsing
@@ -107,6 +109,7 @@ src/
 │   ├── useAuctionWatchlist.js  # Watchlist CRUD + manual price + Edge Function refresh (Clerk-authenticated client)
 │   ├── useAuctionPriceComps.js # Price comps load/add/update (updated_at guard)/remove + owned-item picker options (Clerk-authenticated client)
 │   ├── useWsQuestItems.js      # WS Ticket Quest item titles/images: reuses gallery items, fetches only non-gallery (hidden) linked IDs via the Clerk-auth client
+│   ├── useOwnedTicketGames.js  # Admin: owned tickets + non-phantom sheet games (hidden items too) as game keys, Clerk-JWT client
 │   ├── useWsTicketTracker.js   # Reads WS Ticket Tracker "Don't Have" games via the ws-ticket-tracker Edge Function
 │   ├── useTags.js
 │   └── useTeams.js             # Fetches all teams from the teams table

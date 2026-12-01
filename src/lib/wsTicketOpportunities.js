@@ -9,17 +9,17 @@
 // about ownership — only the sheet does.
 
 const YEAR_RE = /\b(18[6-9]\d|19\d{2}|20\d{2})\b/g
-const WORLD_SERIES_RE = /\bworld\s+series\b/i
+export const WORLD_SERIES_RE = /\bworld\s+series\b/i
 const TICKET_RE = /\b(?:tickets?|stubs?)\b/i
 // The explicit game list right after "World Series": "Game 4", "Games 1 and 2",
 // "Games 1, 2 & 3". A trailing "-N" (a range such as "Games 3-5") is rejected.
-const GAME_LIST_RE = /\bworld\s+series\s*[,:–—-]?\s*games?\s+(\d{1,2}(?:\s*(?:,|&|and|\/)\s*\d{1,2})*)(?!\d)(?!\s*[-–—]\s*\d)/i
-const ANY_GAME_RE = /\bgames?\s*#?\s*(\d{1,2})(?!\d)/gi
-const GAME_RANGE_RE = /\bgames?\s*#?\s*\d{1,2}\s*(?:[-–—]|to|through|thru)\s*\d{1,2}\b/i
+export const GAME_LIST_RE = /\bworld\s+series\s*[,:–—-]?\s*games?\s+(\d{1,2}(?:\s*(?:,|&|and|\/)\s*\d{1,2})*)(?!\d)(?!\s*[-–—]\s*\d)/i
+export const ANY_GAME_RE = /\bgames?\s*#?\s*(\d{1,2})(?!\d)/gi
+export const GAME_RANGE_RE = /\bgames?\s*#?\s*\d{1,2}\s*(?:[-–—]|to|through|thru)\s*\d{1,2}\b/i
 // Non-ticket items, multi-item lots and non-genuine tickets.
 const EXCLUDE_RE = /\b(?:programs?|scorecards?|score\s*cards?|photos?|photographs?|pins?|pennants?|baseballs?|bats?|jerseys?|uniforms?|cards?|albums?|posters?|magazines?|lithographs?|press|pass(?:es)?|rings?|troph(?:y|ies)|letters?|reprints?|replicas?|facsimiles?|phantom|proofs?|collection|archive|group|lot\s+of)\b/i
 // Other competitions also called "World Series".
-const OTHER_SERIES_RE = /\b(?:little\s+league|college|negro|junior|women'?s|amateur|caribbean|softball|youth|senior)\b/i
+export const OTHER_SERIES_RE = /\b(?:little\s+league|college|negro|junior|women'?s|amateur|caribbean|softball|youth|senior)\b/i
 
 /**
  * @returns {{ year: number, games: number[] } | null}
