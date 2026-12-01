@@ -4,15 +4,24 @@ import wantlistData from '../../data/wantlist.json'
 import { PriceCompsSection } from '../../components/admin/priceComps/PriceCompsSection'
 import { SameGamePanel } from '../../components/admin/sameGame/SameGamePanel'
 import { SameGameLotStatus } from '../../components/admin/sameGame/SameGameLotStatus'
+import { MaxBidCell } from '../../components/admin/wantList/MaxBidCell'
+import { MaxBidNotice } from '../../components/admin/wantList/MaxBidNotice'
 import { useAuctionWatchlist } from '../../hooks/useAuctionWatchlist'
 import { useOwnedTicketGames } from '../../hooks/useOwnedTicketGames'
+import { useWantListMaxBids } from '../../hooks/useWantListMaxBids'
 import { buildSameGameReport, fromWantLot, fromWatchLot } from '../../lib/sameGameTickets'
+import { resolveMaxBids } from '../../lib/wantListMaxBids'
 
 // Read-only view of the static want list (src/data/wantlist.json), followed by
 // the separate, private Price Comps section (Supabase auction_price_comps).
 // Ticket lots are cross-checked against owned tickets and the private auction
 // watchlist (src/lib/sameGameTickets.js); price comps are not purchase targets
 // and are never part of that check.
+// The Max Bid column is private planning data that lives ONLY in Supabase
+// want_list_max_bids (keyed by canonical lot URL). wantlist.json is bundled
+// into public JS, so it must never carry max bids or any fallback for them;
+// while the table is loading/unavailable no amounts are shown
+// (src/lib/wantListMaxBids.js).
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -133,7 +142,7 @@ const Table = styled.table`
   width: 100%;
   border-collapse: collapse;
   white-space: nowrap;
-  min-width: 1700px;
+  min-width: 1860px;
 `
 
 const Th = styled.th`
@@ -341,6 +350,7 @@ const COLUMNS = [
   { key: 'title', label: 'Title', type: 'text', value: lot => toText(lot.title) },
   { key: 'auction_house', label: 'Auction House', type: 'text', value: lot => toText(lot.auction_house) },
   { key: 'current_bid', label: 'Current Bid', type: 'number', value: lot => toNumber(lot.current_bid) },
+  { key: 'max_bid', label: 'Max Bid', type: 'number', value: lot => lot.maxBid?.amount ?? null },
   { key: 'close', label: 'Time Left', type: 'text', value: lot => toText(lot.auction_close_date) },
   { key: 'cert_service', label: 'Cert', type: 'text', value: lot => toText(lot.cert_service) },
   { key: 'grade', label: 'Grade', type: 'text', value: lot => toText(lot.grade) },
@@ -401,7 +411,7 @@ function SortableTh({ col, sort, onSort }) {
 
 // ─── Row ──────────────────────────────────────────────────────────────────────
 
-function LotRow({ lot, sameGame }) {
+function LotRow({ lot, sameGame, maxBidEditable, onSaveMaxBid }) {
   const must = isMust(lot)
   const estimate = cleanEstimate(lot.expected_price)
   const bid = formatBid(lot.current_bid)
@@ -415,6 +425,9 @@ function LotRow({ lot, sameGame }) {
       <Td>{lot.auction_house}</Td>
       <Td $dim={lot.current_bid == null}>
         {bid === DASH ? DASH : <AmountText>{bid}</AmountText>}
+      </Td>
+      <Td $dim={lot.maxBid?.amount == null}>
+        <MaxBidCell entry={lot.maxBid} editable={maxBidEditable} onSave={onSaveMaxBid} title={lot.title} />
       </Td>
       <Td>
         {formatClose(lot.auction_close_date)}
@@ -442,6 +455,15 @@ export default function WantList() {
   const owned = useOwnedTicketGames()
   const { status: ownedStatus, links: ownedLinks } = owned
   const watchlist = useAuctionWatchlist()
+  const maxBids = useWantListMaxBids()
+  const { status: maxBidStatus, rows: maxBidRows, saveMaxBid } = maxBids
+
+  // DB rows only (authoritative once loaded, including cleared NULL rows); no
+  // amounts at all while loading or when the table is unavailable.
+  const maxBidByLot = useMemo(
+    () => resolveMaxBids(wantlistData, { status: maxBidStatus, rows: maxBidRows }),
+    [maxBidStatus, maxBidRows],
+  )
 
   // Want-list ticket lots vs owned tickets + every want-list / watchlist lot (unfiltered).
   const sameGame = useMemo(() => buildSameGameReport({
@@ -459,7 +481,7 @@ export default function WantList() {
 
   const lots = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const filtered = wantlistData.filter(lot => {
+    const filtered = wantlistData.map(lot => ({ ...lot, maxBid: maxBidByLot.get(lot.id) })).filter(lot => {
       const matchesSearch = !q
         || lot.title?.toLowerCase().includes(q)
         || lot.auction_house?.toLowerCase().includes(q)
@@ -467,7 +489,7 @@ export default function WantList() {
       return matchesSearch && matchesImportance
     })
     return sortLots(filtered, sort)
-  }, [search, importance, sort])
+  }, [search, importance, sort, maxBidByLot])
 
   const shownCount = lots.length
 
@@ -488,6 +510,8 @@ export default function WantList() {
         extraErrors={watchlist.error ? [`Couldn’t load the auction watchlist: ${watchlist.error} Same-game lots on the watchlist aren’t checked.`] : []}
         extraNotes={watchlist.loading ? ['Loading the auction watchlist — same-game watchlist lots will appear when it loads.'] : []}
       />
+
+      <MaxBidNotice status={maxBidStatus} error={maxBids.error} onRetry={maxBids.reload} />
 
       <Controls>
         <SearchBox>
@@ -522,7 +546,15 @@ export default function WantList() {
           <tbody>
             {lots.length === 0 ? (
               <StatusRow><td colSpan={COLUMNS.length + 1}>No lots match</td></StatusRow>
-            ) : lots.map(lot => <LotRow key={lot.id} lot={lot} sameGame={sameGame.entries.get(`want:${lot.id}`)} />)}
+            ) : lots.map(lot => (
+              <LotRow
+                key={lot.id}
+                lot={lot}
+                sameGame={sameGame.entries.get(`want:${lot.id}`)}
+                maxBidEditable={maxBidStatus === 'ready'}
+                onSaveMaxBid={saveMaxBid}
+              />
+            ))}
           </tbody>
         </Table>
       </TableWrap>

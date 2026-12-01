@@ -265,6 +265,19 @@ PSA price estimate + recent sales per cert. Append-only — never overwrite. Sou
 
 ---
 
+### `want_list_max_bids`
+
+**Private** admin-only Max Bid planning limits for want-list lots (migration 0043). The want list itself is static (`src/data/wantlist.json`, bundled into public JS, so it must never contain max bids or any fallback for them); this table is the only place max bids are stored, one editable value per lot, synced between admins. A max bid is a planning limit, **not** a bid placed with an auction house. Authenticated + service_role only: no anon policy, privileges revoked from anon/PUBLIC, not in `item_gallery` or any public view, not an `items` column. Read/written only through `useSupabaseClient()` (Clerk JWT) by `useWantListMaxBids` on `/admin/want-list`. See `docs/WANT_LIST.md`.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `lot_key` | `text` | PK, https only, ≤ 1000 chars | Canonical lot URL (`wantLotKey()` → `parseLotUrl().canonicalUrl`, e.g. `https://bid.hugginsandscott.com/lots/20934`) |
+| `max_bid` | `numeric(12,2)` | nullable, CHECK `max_bid IS NULL OR max_bid > 0` | USD. `NULL` = cleared in the UI; the row is kept (never deleted) so the seed can't resurrect it |
+| `created_at` / `updated_at` | `timestamptz` | NOT NULL | `updated_at` via `set_updated_at()` trigger |
+| `updated_by` | `text` | | Clerk user id (`auth.jwt() ->> 'sub'`) of the last writer, stamped by trigger `want_list_max_bids_set_updated_by()`; NULL for seeded rows |
+
+---
+
 ### `tags` + `item_tags`
 
 Flexible many-to-many tag system.
@@ -637,6 +650,7 @@ All tables have RLS enabled. Security boundary is Clerk route protection — adm
 | `auction_watchlist_lots` | **none** (privileges revoked) | `authenticated` (Clerk JWT) SELECT, INSERT, UPDATE, DELETE; `service_role` all |
 | `item_private_notes` | **none** (privileges revoked) | `authenticated` (Clerk JWT) SELECT, INSERT, UPDATE, DELETE; `service_role` all |
 | `auction_price_comps` | **none** (privileges revoked) | `authenticated` (Clerk JWT) SELECT, INSERT, UPDATE, DELETE; `service_role` all |
+| `want_list_max_bids` | **none** (privileges revoked) | `authenticated` (Clerk JWT) SELECT, INSERT, UPDATE (no DELETE: clearing writes `NULL`); `service_role` all |
 
 ---
 
@@ -689,6 +703,7 @@ All tables have RLS enabled. Security boundary is Clerk route protection — adm
 | `0040_item_private_notes.sql` | Add private `item_private_notes` table (one admin-only note per item; authenticated/service_role RLS only, anon/PUBLIC revoked). Idempotent. |
 | `0041_auction_price_comps.sql` | Add private `auction_price_comps` table (price-comp lots, separate from the Want List; authenticated/service_role RLS only, anon/PUBLIC revoked; verified ⇔ `final_price` + `verified_at` + `result_url`; `price_basis` hammer / buyer_premium_inclusive / unknown). Seeds two **pending** Leland's comps (lots 120 / item 138632 PSA 8 (OC) and 119 / item 139902 PSA 4, 1949 Bowman #224 Paige) linked to owned item `de385e68-…`, scheduled close 2026-12-06 03:00 UTC; no prices seeded. Idempotent. |
 | `0042_item_gallery_sold_and_rarity.sql` | Rebuild `item_gallery` as the union of both `0038` rebuilds (`is_sold` + ticket-sheet game context from `0038_item_sold`; `is_one_of_one`, `is_finest`, `pop_higher`, `pop_same` from `0037`/`0038_rarity_flags`). Run after both `0038` files — whichever of those ran last dropped the other's columns. |
+| `0043_want_list_max_bids.sql` | Add private `want_list_max_bids` table (Max Bid planning limits per want-list lot, keyed by canonical lot URL; nullable `max_bid numeric(12,2)` with CHECK `IS NULL OR > 0` (NULL = cleared); `updated_by` stamped from the Clerk JWT; authenticated SELECT/INSERT/UPDATE only (no DELETE), service_role all, anon/PUBLIC revoked). Seeds Zane's three Huggins & Scott Fall 2026 max bids (lots/20934 $1,000, lots/21486 $750, lots/19879 $500) with `ON CONFLICT (lot_key) DO NOTHING`; because clearing keeps the row with NULL, a re-run never overwrites an edit or resurrects a cleared value. The seed is the only copy of these amounts outside the DB (never in client-bundled files). Idempotent. |
 
 ---
 

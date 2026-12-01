@@ -70,6 +70,7 @@ src/
 │       ├── GameLookupResults.jsx # MLB lookup results list with clickable game cards
 │       ├── TeamSelect.jsx       # Searchable MLB team dropdown (current + historical)
 │       ├── priceComps/         # Want List Price Comps (private, auction_price_comps): PriceCompsSection, PriceCompCard, CompFinalPrice, RecordResultForm, AddCompForm
+│       ├── wantList/           # Want List Max Bid (private, want_list_max_bids): MaxBidCell (view/edit one cell), MaxBidNotice (planning-limit hint + load error)
 │       ├── sameGame/           # Same-game ticket check (want list + watchlist): SameGamePanel (summary + all warnings), SameGameLotStatus (per-lot cell / card)
 │       ├── watchlist/          # Auction watchlist UI: AuctionGroup, WatchlistLotCard, LotPrice, LotClosing, ManualPriceForm, AddLotForm, WatchlistToolbar, WsOpportunitiesPanel + WsOpportunityGame (missing WS ticket matches), styles.js
 │       └── itemTypes/          # Type-specific field components
@@ -92,6 +93,7 @@ src/
 │   ├── cloudinary.js           # Cloudinary helpers
 │   ├── itemTypeConfig.js       # Item type metadata, empty forms, serialization
 │   ├── auctionWatchlist.js     # Watchlist house registry, strict lot-URL allow-list validation, time-zone/countdown/price formatting
+│   ├── wantListMaxBids.js      # Want-list Max Bid helpers: USD input validation, canonical lot key, DB-row mapping (no static fallback), error text
 │   ├── priceComps.js           # Price comp helpers: price-basis labels, verified/pending, https URL + dollar validation, sort
 │   ├── sameGameTickets.js      # Pure lot-title → game keys (WS year+game / exact date), owned-ticket fetch, same-game report for purchase lots
 │   ├── wsTicketOpportunities.js # Pure lot-title → World Series year/game matcher + cross-reference with sheet "Don't Have" games
@@ -107,6 +109,7 @@ src/
 │   ├── useSupabaseClient.js    # Supabase client that sends the Clerk session JWT (RLS role = authenticated)
 │   ├── useItemPrivateNotes.js  # Load/save item_private_notes (Clerk-authenticated client, updated_at conflict guard)
 │   ├── useAuctionWatchlist.js  # Watchlist CRUD + manual price + Edge Function refresh (Clerk-authenticated client)
+│   ├── useWantListMaxBids.js   # Want-list max bids load / upsert / clear-as-NULL (Clerk-authenticated client; status loading|ready|error)
 │   ├── useAuctionPriceComps.js # Price comps load/add/update (updated_at guard)/remove + owned-item picker options (Clerk-authenticated client)
 │   ├── useWsQuestItems.js      # WS Ticket Quest item titles/images: reuses gallery items, fetches only non-gallery (hidden) linked IDs via the Clerk-auth client
 │   ├── useOwnedTicketGames.js  # Admin: owned tickets + non-phantom sheet games (hidden items too) as game keys, Clerk-JWT client
@@ -135,5 +138,6 @@ supabase/functions/ws-ticket-tracker/
 └── sheet.ts     # Pure sheet-values parser (no Deno APIs; also run under Node)
 scripts/
 └── check-watchlist-parsers.mjs  # node scripts/check-watchlist-parsers.mjs — parser checks: inline fixtures (Grey Flannel, Love of the Game, Leland's, Heritage) + client URL parsing + optional saved Firecrawl JSON samples (not committed)
+└── check-want-list-max-bids.mjs # node scripts/check-want-list-max-bids.mjs — Max Bid input validation, lot keys, private 0043 seed + nullable/no-delete schema, DB-row mapping, seed idempotence, and a leak scan (no max bid in src/, public/, index.html, dist/)
 └── check-ws-ticket-matcher.mjs  # node scripts/check-ws-ticket-matcher.mjs — sheet parser + lot-title matcher + cross-reference checks (inline fixtures)
 ```

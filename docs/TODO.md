@@ -118,6 +118,8 @@
 - [x] `auction_price_comps` table + RLS (authenticated/service_role only) + seed of two pending Leland's comps for the owned 1949 Bowman #224 Paige (migration `0041`)
 - [x] `<PriceCompsSection>` below the Want List table — pending vs verified, add comp, record/correct verified result with price basis + source (see `docs/PRICE_COMPS.md`)
 - [ ] Apply migration `0041`
+- [x] Private **Max Bid** column (`want_list_max_bids`, migration `0043`; seeded $1,000 / $750 / $500 for H&S lots 20934 / 21486 / 19879; see `docs/WANT_LIST.md`)
+- [ ] Apply migration `0043`
 - [ ] After Leland's 2026 Fall Classic results post (scheduled initial close 2026-12-06 03:00 UTC, extended bidding possible): record the verified final prices for lots 119 + 120
 
 ## 7. Deployment
