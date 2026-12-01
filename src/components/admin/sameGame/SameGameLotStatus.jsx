@@ -55,6 +55,9 @@ function Icon({ name }) {
   return <span className="material-symbols-outlined" aria-hidden="true">{name}</span>
 }
 
+// isSold: true = sold, false = in collection, null = sale status unknown.
+const saleLabel = isSold => (isSold === true ? ' · sold' : isSold === false ? '' : ' · in collection, sale status unknown')
+
 function OwnedItems({ games }) {
   const rows = games.flatMap(g => g.owned.map(link => ({ g, link })))
   return (
@@ -64,7 +67,7 @@ function OwnedItems({ games }) {
           <Link to={`/admin/dashboard?item=${encodeURIComponent(link.itemId)}`}>{link.title}</Link>
           <Muted>
             {' '}· {g.label}{link.source === 'sheet' ? ' · ticket sheet' : ''}
-            {!link.isVisible ? ' · hidden' : ''}{link.isSold ? ' · sold' : ''}
+            {!link.isVisible ? ' · hidden' : ''}{saleLabel(link.isSold)}
           </Muted>
         </li>
       ))}
@@ -90,11 +93,14 @@ function LotLinks({ items, label }) {
 
 const OWNERSHIP_BADGE = {
   owned: <Badge $tone="error"><Icon name="warning" />Already own a ticket to this game</Badge>,
+  owned_sale_unknown: <Badge $tone="error"><Icon name="warning" />Ticket to this game is in the collection — may already own it (sale status unknown)</Badge>,
   sold_only: <Badge $tone="muted">Owned ticket to this game was sold</Badge>,
   none_found: <Badge $tone="muted">No owned ticket on record</Badge>,
   loading: <Badge $tone="muted">Checking owned tickets…</Badge>,
   error: <Badge $tone="error"><Icon name="error" />Ownership unknown — lookup failed</Badge>,
 }
+
+const OWNED_LIST_STATES = new Set(['owned', 'owned_sale_unknown', 'sold_only'])
 
 /** @param {{ entry: object|undefined }} props  entry from buildSameGameReport().entries */
 export function SameGameLotStatus({ entry }) {
@@ -114,7 +120,7 @@ export function SameGameLotStatus({ entry }) {
     <Wrap role="group" aria-label="Same-game check">
       <Games>{games.map(g => g.label).join(' + ')}{parse.withProgram ? ' · ticket + program' : ''}</Games>
       <Row>{OWNERSHIP_BADGE[ownership]}</Row>
-      {(ownership === 'owned' || ownership === 'sold_only') && <OwnedItems games={games} />}
+      {OWNED_LIST_STATES.has(ownership) && <OwnedItems games={games} />}
       {sameGameLots.length > 0 && (
         <>
           <Row>

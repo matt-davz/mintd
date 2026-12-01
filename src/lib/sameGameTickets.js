@@ -203,7 +203,8 @@ const intersects = (a, b) => { for (const x of a) if (b.has(x)) return true; ret
  * @param {object}   args
  * @param {object[]} args.lots   normalized lots (fromWantLot / fromWatchLot)
  * @param {{ status: 'loading'|'ready'|'error', links: object[] }} args.owned
- *        links: { itemId, title, source: 'ticket'|'sheet', isSold, isVisible, keys }
+ *        links: { itemId, title, source: 'ticket'|'sheet', isSold: boolean|null, isVisible, keys }
+ *        (isSold null = sale status unknown; never read as "sold")
  * @returns {{ entries: Map<string, object>, summary: object }}
  *   entries keyed by lot uid; only ticket-bearing lots are present.
  */
@@ -241,13 +242,17 @@ export function buildSameGameReport({ lots, owned }) {
       }
     }
 
+    // isSold: false = confirmed in collection, true = sold, null = sale status
+    // unknown (older schema without items.is_sold, or the sale lookup failed).
+    // Unknown is never treated as sold: it is still a conspicuous warning.
     let ownership = 'na'
     if (p.parse.kind === 'identified') {
-      const ownsActive = games.some(g => g.owned.some(l => !l.isSold))
+      const matches = games.flatMap(g => g.owned)
       ownership = !ownedReady ? (owned?.status === 'error' ? 'error' : 'loading')
-        : ownsActive ? 'owned'
-          : games.some(g => g.owned.length) ? 'sold_only'
-            : 'none_found'
+        : matches.some(l => l.isSold === false) ? 'owned'
+          : matches.some(l => l.isSold !== true) ? 'owned_sale_unknown'
+            : matches.length ? 'sold_only'
+              : 'none_found'
     }
 
     entries.set(p.lot.uid, {
@@ -257,7 +262,7 @@ export function buildSameGameReport({ lots, owned }) {
       ownership,
       sameGameLots,
       sameLot,
-      hasWarning: ownership === 'owned' || sameGameLots.length > 0,
+      hasWarning: ownership === 'owned' || ownership === 'owned_sale_unknown' || sameGameLots.length > 0,
     })
   }
 
@@ -267,6 +272,7 @@ export function buildSameGameReport({ lots, owned }) {
     identified: all.filter(e => e.parse.kind === 'identified').length,
     review: all.filter(e => e.parse.kind === 'review').length,
     owned: all.filter(e => e.ownership === 'owned').length,
+    ownedSaleUnknown: all.filter(e => e.ownership === 'owned_sale_unknown').length,
     sameGame: all.filter(e => e.sameGameLots.length > 0).length,
     noneFound: all.filter(e => e.ownership === 'none_found').length,
     warnings: all.filter(e => e.hasWarning).length,
@@ -276,9 +282,14 @@ export function buildSameGameReport({ lots, owned }) {
 
 // ─── Owned ticket lookup (authenticated client) ─────────────────────────────
 
-const GC_COLS = 'id, game_date, game_type, season_year, series_game_number, home_team, away_team'
-const ITEM_COLS = 'id, title, is_visible, is_sold'
+// Only columns verified on the live schema. Sale status (items.is_sold,
+// migration 0038) is fetched separately so an older schema without it still
+// returns every owned ticket.
+const GC_COLS = 'game_date, game_type, season_year, series_game_number'
+const ITEM_COLS = 'id, title, is_visible'
 const PAGE = 1000
+const ID_CHUNK = 150
+const UNDEFINED_COLUMN = '42703'
 
 async function selectAll(build) {
   const rows = []
@@ -291,38 +302,70 @@ async function selectAll(build) {
 }
 
 /**
+ * Optional sale status for the given item ids.
+ * @returns {Promise<{ status: 'known'|'unsupported'|'unavailable', sold: Map<string, boolean>, error: object|null }>}
+ *   'unsupported' = items.is_sold doesn't exist (SQL 42703); 'unavailable' = other failure.
+ */
+export async function fetchItemSaleStatus(supabase, itemIds) {
+  const ids = [...new Set(itemIds)]
+  const sold = new Map()
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const { data, error } = await supabase.from('items').select('id, is_sold').in('id', ids.slice(i, i + ID_CHUNK))
+    if (error) {
+      return { status: error.code === UNDEFINED_COLUMN ? 'unsupported' : 'unavailable', sold: new Map(), error }
+    }
+    for (const r of data ?? []) if (typeof r.is_sold === 'boolean') sold.set(r.id, r.is_sold)
+  }
+  return { status: 'known', sold, error: null }
+}
+
+/**
  * Every owned ticket (item_tickets) and non-phantom ticket-sheet game,
  * hidden items included. Pass the Clerk-JWT client from useSupabaseClient().
- * @returns {Promise<{ links: object[], error: object|null }>}
+ *
+ * The base lookup never touches items.is_sold; a failure there is a hard
+ * error (callers must not claim "not owned"). Sale status is best-effort:
+ * when it can't be read, every link gets isSold: null ("sale status unknown")
+ * rather than an inferred value.
+ *
+ * @returns {Promise<{ links: object[], error: object|null,
+ *   saleStatus: 'known'|'unsupported'|'unavailable'|null, saleError: object|null }>}
  */
 export async function fetchOwnedTicketGames(supabase) {
   const [tickets, sheets] = await Promise.all([
     selectAll(() => supabase
       .from('item_tickets')
-      .select(`item_id, items(${ITEM_COLS}), game_context!inner(${GC_COLS})`)
+      .select(`item_id, items(${ITEM_COLS}), game_context(${GC_COLS})`)
       .order('item_id')),
     selectAll(() => supabase
       .from('ticket_sheet_games')
-      .select(`id, is_phantom, item_ticket_sheets!inner(item_id, items(${ITEM_COLS})), game_context!inner(${GC_COLS})`)
+      .select(`id, is_phantom, item_ticket_sheets(item_id, items(${ITEM_COLS})), game_context(${GC_COLS})`)
       .eq('is_phantom', false)
       .order('id')),
   ])
   const error = tickets.error ?? sheets.error
-  if (error) return { links: [], error }
+  if (error) return { links: [], error, saleStatus: null, saleError: null }
 
-  const toLink = (itemId, item, source, gc) => ({
-    itemId,
-    title: item?.title ?? 'Untitled item',
-    source,
-    isSold: item?.is_sold === true,
-    isVisible: item?.is_visible !== false,
-    keys: gameContextKeys(gc),
-  })
-  const links = [
-    ...tickets.rows.map(r => toLink(r.item_id, r.items, 'ticket', r.game_context)),
+  const base = [
+    ...tickets.rows.map(r => ({ itemId: r.item_id, item: r.items, source: 'ticket', gc: r.game_context })),
     ...sheets.rows
       .filter(r => !r.is_phantom && r.item_ticket_sheets?.item_id)
-      .map(r => toLink(r.item_ticket_sheets.item_id, r.item_ticket_sheets.items, 'sheet', r.game_context)),
-  ].filter(l => l.itemId && l.keys.length)
-  return { links, error: null }
+      .map(r => ({ itemId: r.item_ticket_sheets.item_id, item: r.item_ticket_sheets.items, source: 'sheet', gc: r.game_context })),
+  ]
+    .map(b => ({ ...b, keys: gameContextKeys(b.gc) }))
+    .filter(b => b.itemId && b.keys.length)
+
+  const sale = base.length
+    ? await fetchItemSaleStatus(supabase, base.map(b => b.itemId))
+    : { status: 'known', sold: new Map(), error: null }
+
+  const links = base.map(b => ({
+    itemId: b.itemId,
+    title: b.item?.title ?? 'Untitled item',
+    source: b.source,
+    isSold: sale.status === 'known' && sale.sold.has(b.itemId) ? sale.sold.get(b.itemId) : null,
+    isVisible: b.item?.is_visible !== false,
+    keys: b.keys,
+  }))
+  return { links, error: null, saleStatus: sale.status, saleError: sale.error }
 }

@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  buildSameGameReport, fromWantLot, fromWatchLot, gameContextKeys, lotIdentity, parseTicketLotGames,
+  buildSameGameReport, fetchOwnedTicketGames, fromWantLot, fromWatchLot, gameContextKeys, lotIdentity, parseTicketLotGames,
 } from '../src/lib/sameGameTickets.js'
 
 let passed = 0
@@ -152,8 +152,109 @@ check('grouping: sold-only match is not "owned"', () => {
   assert.equal(e('want:6').hasWarning, false)
 })
 check('grouping: summary counts', () => assert.deepEqual(ready.summary, {
-  ticketLots: 8, identified: 7, review: 1, owned: 3, sameGame: 3, noneFound: 3, warnings: 3,
+  ticketLots: 8, identified: 7, review: 1, owned: 3, ownedSaleUnknown: 0, sameGame: 3, noneFound: 3, warnings: 3,
 }))
+
+// ── Older schema: no items.is_sold → sale status unknown (isSold: null) ─────
+
+const OWNED_UNKNOWN = OWNED.map(l => ({ ...l, isSold: null }))
+const oldSchema = buildSameGameReport({ lots: LOTS, owned: { status: 'ready', links: OWNED_UNKNOWN } })
+check('old schema: unknown sale status is a warning, never "sold" or "none"', () => {
+  const x = oldSchema.entries.get('want:6') // owned item B was sold on the new schema
+  assert.equal(x.ownership, 'owned_sale_unknown')
+  assert.equal(x.hasWarning, true)
+  assert.deepEqual(x.games[0].owned.map(l => [l.itemId, l.isSold]), [['B', null]])
+  assert.equal(oldSchema.entries.get('want:1').ownership, 'owned_sale_unknown')
+  assert.equal(oldSchema.entries.get('want:3').ownership, 'none_found') // lookup succeeded, no match
+})
+check('old schema: summary separates sale-unknown matches', () => assert.deepEqual(oldSchema.summary, {
+  ticketLots: 8, identified: 7, review: 1, owned: 0, ownedSaleUnknown: 4, sameGame: 3, noneFound: 3, warnings: 4,
+}))
+check('mixed: one confirmed unsold link wins over unknown', () => {
+  const r = buildSameGameReport({
+    lots: [want('1', '1963 World Series Game 1 ticket stub')],
+    owned: { status: 'ready', links: [OWNED_UNKNOWN[0], { ...OWNED[0], itemId: 'C' }] },
+  })
+  assert.equal(r.entries.get('want:1').ownership, 'owned')
+})
+
+// ── fetchOwnedTicketGames against a fake Supabase client ────────────────────
+
+// Minimal PostgREST-ish builder: records the select string, resolves per table.
+function fakeClient({ isSoldColumn, saleError = null }) {
+  const calls = []
+  const rowsFor = (table, cols) => {
+    if (table === 'item_tickets') {
+      return [
+        { item_id: 'T1', items: { id: 'T1', title: 'Ticket one', is_visible: true }, game_context: { game_type: 'world_series', season_year: 1963, series_game_number: 1, game_date: '1963-10-02' } },
+        { item_id: 'T2', items: { id: 'T2', title: 'No game', is_visible: false }, game_context: null },
+      ]
+    }
+    if (table === 'ticket_sheet_games') {
+      return [{ id: 's1', is_phantom: false, item_ticket_sheets: { item_id: 'S1', items: { id: 'S1', title: 'Sheet', is_visible: false } }, game_context: { game_type: 'regular_season', season_year: 1941, series_game_number: null, game_date: '1941-07-06' } }]
+    }
+    if (table === 'items') {
+      if (cols.includes('is_sold') && !isSoldColumn) return { error: { code: '42703', message: 'column items.is_sold does not exist' } }
+      if (saleError) return { error: saleError }
+      return [{ id: 'T1', is_sold: false }, { id: 'S1', is_sold: true }]
+    }
+    return []
+  }
+  return {
+    calls,
+    from(table) {
+      let cols = ''
+      const q = {
+        select(c) { cols = c; calls.push([table, c]); if (/is_sold/.test(c) && table !== 'items') throw new Error('is_sold in base query'); return q },
+        order() { return q }, eq() { return q }, in() { return q }, range() { return q },
+        then(res, rej) {
+          const r = rowsFor(table, cols)
+          return Promise.resolve(Array.isArray(r) ? { data: r, error: null } : { data: null, error: r.error }).then(res, rej)
+        },
+      }
+      return q
+    },
+  }
+}
+
+const asyncChecks = []
+const checkAsync = (name, fn) => asyncChecks.push(fn().then(() => { passed++ }, err => { console.error(`✗ ${name}\n  ${err.message}`); process.exitCode = 1 }))
+
+checkAsync('fetch: old schema (42703) → links with isSold null, no error', async () => {
+  const r = await fetchOwnedTicketGames(fakeClient({ isSoldColumn: false }))
+  assert.equal(r.error, null)
+  assert.equal(r.saleStatus, 'unsupported')
+  assert.deepEqual(r.links.map(l => [l.itemId, l.source, l.isSold, l.isVisible]), [['T1', 'ticket', null, true], ['S1', 'sheet', null, false]])
+  const rep = buildSameGameReport({ lots: [want('9', '1963 World Series Game 1 ticket stub'), want('8', 'July 6, 1941 ticket stub')], owned: { status: 'ready', links: r.links } })
+  assert.equal(rep.entries.get('want:9').ownership, 'owned_sale_unknown')
+  assert.equal(rep.entries.get('want:8').ownership, 'owned_sale_unknown')
+})
+checkAsync('fetch: new schema → sold flags preserved, sold-only behaviour', async () => {
+  const r = await fetchOwnedTicketGames(fakeClient({ isSoldColumn: true }))
+  assert.equal(r.saleStatus, 'known')
+  assert.deepEqual(r.links.map(l => [l.itemId, l.isSold]), [['T1', false], ['S1', true]])
+  const rep = buildSameGameReport({ lots: [want('9', '1963 World Series Game 1 ticket stub'), want('8', 'July 6, 1941 ticket stub')], owned: { status: 'ready', links: r.links } })
+  assert.equal(rep.entries.get('want:9').ownership, 'owned')
+  assert.equal(rep.entries.get('want:8').ownership, 'sold_only')
+})
+checkAsync('fetch: other sale-lookup failure → unknown, not sold / not an error', async () => {
+  const r = await fetchOwnedTicketGames(fakeClient({ isSoldColumn: true, saleError: { code: '500', message: 'boom' } }))
+  assert.equal(r.error, null)
+  assert.equal(r.saleStatus, 'unavailable')
+  assert.ok(r.links.every(l => l.isSold === null))
+})
+checkAsync('fetch: base lookup failure is an error with no links', async () => {
+  const client = fakeClient({ isSoldColumn: true })
+  const from = client.from.bind(client)
+  client.from = t => (t === 'item_tickets'
+    ? { select() { return this }, order() { return this }, range() { return this }, then: (res) => Promise.resolve({ data: null, error: { code: 'PGRST205', message: 'missing' } }).then(res) }
+    : from(t))
+  const r = await fetchOwnedTicketGames(client)
+  assert.equal(r.error.code, 'PGRST205')
+  assert.deepEqual(r.links, [])
+  const rep = buildSameGameReport({ lots: [want('9', '1963 World Series Game 1 ticket stub')], owned: { status: 'error', links: [] } })
+  assert.equal(rep.entries.get('want:9').ownership, 'error')
+})
 
 check('ownership lookup failed → never "none_found"', () => {
   const r = buildSameGameReport({ lots: LOTS, owned: { status: 'error', links: [] } })
@@ -182,4 +283,5 @@ check('wantlist.json: collections need review, WS/date lots identified', () => {
   assert.ok(r.summary.sameGame >= 2) // 1963 G1 / G2 lots overlap the Games 1 and 2 pair
 })
 
+await Promise.all(asyncChecks)
 console.log(process.exitCode ? `FAILED (${passed} passed)` : `✓ ${passed} checks passed`)

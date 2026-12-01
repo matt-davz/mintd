@@ -102,6 +102,9 @@ export function SameGamePanel({ report, source, owned, extraErrors = [], extraNo
   const warnings = entries.filter(e => e.hasWarning)
   const review = entries.filter(e => e.parse.kind === 'review')
   const count = pred => entries.filter(pred).length
+  const saleUnknownCount = count(e => e.ownership === 'owned_sale_unknown')
+  const ownedCount = count(e => e.ownership === 'owned')
+  const saleStatusMissing = owned.status === 'ready' && owned.saleStatus && owned.saleStatus !== 'known'
 
   return (
     <Section aria-labelledby={`same-game-${source}`} $warn={warnings.length > 0}>
@@ -117,7 +120,8 @@ export function SameGamePanel({ report, source, owned, extraErrors = [], extraNo
       <Counts aria-live="polite">
         <strong>{entries.length}</strong> ticket lots · <strong>{count(e => e.parse.kind === 'identified')}</strong> game identified
         · <strong>{review.length}</strong> need review
-        · <strong className={count(e => e.ownership === 'owned') ? 'warn' : undefined}>{count(e => e.ownership === 'owned')}</strong> already own the game
+        · <strong className={ownedCount ? 'warn' : undefined}>{ownedCount}</strong> already own the game (confirmed unsold)
+        {saleUnknownCount > 0 && <> · <strong className="warn">{saleUnknownCount}</strong> with a ticket to the game in the collection, sale status unknown (may already own)</>}
         · <strong className={count(e => e.sameGameLots.length > 0) ? 'warn' : undefined}>{count(e => e.sameGameLots.length > 0)}</strong> with a same-game lot
         {owned.status === 'ready' && <> · <strong>{count(e => e.ownership === 'none_found')}</strong> no owned ticket on record</>}
       </Counts>
@@ -127,6 +131,16 @@ export function SameGamePanel({ report, source, owned, extraErrors = [], extraNo
           <span className="material-symbols-outlined" aria-hidden="true">error</span>
           Couldn’t load owned tickets: {owned.error}. Ownership is shown as unknown — no lot is marked “not owned”.
           <GhostBtn type="button" onClick={owned.reload}>Retry</GhostBtn>
+        </Alert>
+      )}
+      {saleStatusMissing && (
+        <Alert role="status">
+          <span className="material-symbols-outlined" aria-hidden="true">warning</span>
+          {owned.saleStatus === 'unsupported'
+            ? 'Sale status isn’t available in this database yet (no items.is_sold column).'
+            : `Couldn’t load sale status${owned.saleError ? `: ${owned.saleError}` : ''}.`}
+          {' '}Matching owned tickets are treated as still in the collection — check whether any were sold.
+          {owned.saleStatus === 'unavailable' && <GhostBtn type="button" onClick={owned.reload}>Retry</GhostBtn>}
         </Alert>
       )}
       {extraErrors.map(msg => <Alert key={msg} role="alert">{msg}</Alert>)}
