@@ -96,19 +96,17 @@ check('every want-list lot has a unique key', () => {
 
 // ── Private seed (migration only) ───────────────────────────────────────────
 
+// Historical 0043 seed (Huggins & Scott Fall 2026). These lots have since
+// closed and left wantlist.json, so they are only checked against the
+// migration and fixture lots, never against the live want list.
 const REQUESTED = [
   { id: '20934', title: '1956 World Series Game 6 ticket stub, Jackie Robinson walk-off', url: 'https://bid.hugginsandscott.com/lots/20934', amount: 1000 },
   { id: '21486', title: '1960 World Series Game 1 ticket stub, Clemente debut', url: 'https://bid.hugginsandscott.com/lots/21486', amount: 750 },
   { id: '19879', title: '1963 World Series Game 2 full ticket', url: 'https://bid.hugginsandscott.com/lots/19879', amount: 500 },
 ]
 
-check('requested lots exist in the want list (by id, title, canonical URL)', () => {
-  for (const r of REQUESTED) {
-    const lot = wantlist.find(l => l.id === r.id)
-    assert.ok(lot, `missing lot ${r.id}`)
-    assert.equal(lot.title, r.title)
-    assert.equal(wantLotKey(lot), r.url)
-  }
+check('seed URLs are canonical lot keys', () => {
+  for (const r of REQUESTED) assert.equal(wantLotKey({ url: r.url }), r.url)
 })
 
 check('migration seeds exactly the requested amounts, keyed by canonical URL', () => {
@@ -216,9 +214,10 @@ check('ready with empty table: nothing shown, static values ignored', () => {
   assert.ok([...m.values()].every(e => e.amount == null && e.source === 'none'))
 })
 
-check('ready: seed rows map onto the real want list', () => {
+check('ready: seed rows map onto fixture lots by canonical key', () => {
   const rows = new Map(REQUESTED.map(r => row(r.url, r.amount.toFixed(2))))
-  const m = resolveMaxBids(wantlist, { status: 'ready', rows })
+  const lots = [...REQUESTED.map(r => ({ id: r.id, title: r.title, url: `${r.url}/` })), ...LOTS]
+  const m = resolveMaxBids(lots, { status: 'ready', rows })
   for (const r of REQUESTED) assert.deepEqual([m.get(r.id).amount, m.get(r.id).source], [r.amount, 'saved'])
   assert.equal([...m.values()].filter(e => e.amount != null).length, REQUESTED.length)
 })
