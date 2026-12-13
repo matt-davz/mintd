@@ -233,14 +233,6 @@ from (values
    'https://bid.greyflannelauctions.com/bids/bidplace?itemid=59792', 'https://bid.greyflannelauctions.com/bids/bidplace?itemid=59792', '2026-12-14 01:00:00+00',
    'Both lot pages list auction end as Dec 13, 2026 at 8:00 PM EST. Check live lot pages for any extended bidding or changed closing times.'),
 
-  -- Love of the Game Auctions — Fall 2026 Premier Auction
-  ('love_of_the_game', 'Fall 2026 Premier Auction', '49085', '17', '1921 W551 complete 10-card strip with Babe Ruth, Ty Cobb, Tris Speaker and Walter Johnson', 'normal',
-   'https://bid.loveofthegameauctions.com/bids/bidplace?itemid=49085', 'https://bid.loveofthegameauctions.com/bids/bidplace?itemid=49085', '2026-12-13 02:00:00+00',
-   'Both lot pages list Dec 12, 2026 at 9:00 PM Eastern. Auction rules require a bid on each lot before 9 PM Eastern to enter extended bidding, which may continue afterward under a 15-minute auction-wide rule.'),
-  ('love_of_the_game', 'Fall 2026 Premier Auction', '49605', '41', '1923 Fleer #47 Babe Ruth, SGC Authentic', 'normal',
-   'https://bid.loveofthegameauctions.com/bids/bidplace?itemid=49605', 'https://bid.loveofthegameauctions.com/bids/bidplace?itemid=49605', '2026-12-13 02:00:00+00',
-   'Both lot pages list Dec 12, 2026 at 9:00 PM Eastern. Auction rules require a bid on each lot before 9 PM Eastern to enter extended bidding, which may continue afterward under a 15-minute auction-wide rule.'),
-
   -- Leland's — 2026 Fall Classic
   ('lelands', '2026 Fall Classic', '138859', '4', 'Lou Gehrig''s 1934 Tour of Japan album with All-American team signatures and original photographs (PSA)', 'must_win',
    'https://auction.lelands.com/bids/bidplace?itemid=138859', 'https://auction.lelands.com/bids/bidplace?itemid=138859', '2026-12-06 03:00:00+00',
