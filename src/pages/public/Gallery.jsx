@@ -2,6 +2,8 @@ import { useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import styled from 'styled-components'
 import { useItems } from '../../hooks/useItems'
+import { useWorldSeriesTicketLinks } from '../../hooks/useWorldSeriesTicketLinks'
+import { buildYankeesWsSeries } from '../../lib/worldSeries'
 import { ItemCard } from '../../components/public/ItemCard'
 import { FilterBar } from '../../components/public/FilterBar'
 import { gradeToNumber, gradeBucket } from '../../utils/gradeColors'
@@ -151,6 +153,30 @@ const PageSizeSelect = styled.select`
   }
 `
 
+// Default (curated) order: keep the first page and every item that isn't a
+// Yankees WS ticket (item_type=ticket only; ticket sheets stay put) in place;
+// the remaining Yankees WS ticket slots are refilled with those tickets sorted
+// by game date ascending (stable; missing dates last).
+function curateWsTicketOrder(list, wsDates, keepCount) {
+  const slots = []
+  const tickets = []
+  list.forEach((item, i) => {
+    if (i >= keepCount && wsDates.has(item.id)) {
+      slots.push(i)
+      tickets.push({ item, date: item.game_date ?? wsDates.get(item.id), i })
+    }
+  })
+  if (tickets.length < 2) return list
+  tickets.sort((a, b) => {
+    if (a.date && b.date && a.date !== b.date) return a.date < b.date ? -1 : 1
+    if (!a.date !== !b.date) return a.date ? -1 : 1
+    return a.i - b.i
+  })
+  const out = [...list]
+  slots.forEach((slot, k) => { out[slot] = tickets[k].item })
+  return out
+}
+
 function buildPages(current, total) {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
   if (current <= 4) return [1, 2, 3, 4, 5, '...', total]
@@ -178,7 +204,26 @@ export default function Gallery() {
   const activeCertServices = certServicesParam ? certServicesParam.split(',') : []
   const activeGrades = gradesParam ? gradesParam.split(',') : []
 
-  const { items, loading, error } = useItems()
+  const { items, loading: itemsLoading, error } = useItems()
+  const { links: wsLinks, loading: wsLoading } = useWorldSeriesTicketLinks()
+
+  // Yankees WS ticket item id -> earliest linked game date (null if unknown).
+  // Only item_type=ticket records via ticket links; ticket_sheet items keep their slots.
+  const wsTicketDates = useMemo(() => {
+    const ticketIds = new Set(items.filter(item => item.item_type === 'ticket').map(item => item.id))
+    const ticketLinks = wsLinks.filter(link => link.source === 'ticket')
+    const dates = new Map()
+    for (const series of buildYankeesWsSeries(ticketLinks, { includeItem: id => ticketIds.has(id) })) {
+      for (const game of series.games) {
+        const date = game.gameContext?.game_date ?? null
+        for (const id of game.itemIds) {
+          const prev = dates.get(id)
+          if (!dates.has(id) || (date && (!prev || date < prev))) dates.set(id, date)
+        }
+      }
+    }
+    return dates
+  }, [items, wsLinks])
 
   const availableTypes = useMemo(() => {
     const seen = new Set(items.map(item => item.item_type).filter(Boolean))
@@ -215,7 +260,7 @@ export default function Gallery() {
   }), [items, typesParam, teamsParam, certServicesParam, gradesParam, showDupesOnly, search]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const displayed = useMemo(() => {
-    if (!sortBy) return filtered
+    if (!sortBy) return curateWsTicketOrder(filtered, wsTicketDates, pageSize)
     return [...filtered].sort((a, b) => {
       if (sortBy === 'year_desc') return (b.season_year ?? 0) - (a.season_year ?? 0)
       if (sortBy === 'year_asc')  return (a.season_year ?? 0) - (b.season_year ?? 0)
@@ -223,10 +268,13 @@ export default function Gallery() {
       if (sortBy === 'grade_asc')  return gradeToNumber(a.cert_grade) - gradeToNumber(b.cert_grade)
       return 0
     })
-  }, [filtered, sortBy])
+  }, [filtered, sortBy, wsTicketDates, pageSize])
+
+  // Page 1 is never reordered; later default-order pages wait for WS links to avoid a reorder flash
+  const loading = itemsLoading || (!sortBy && page > 1 && wsLoading)
 
   const totalPages = Math.ceil(displayed.length / pageSize)
-  const paginated = displayed.slice((page - 1) * pageSize, page * pageSize)
+  const paginated = loading ? [] : displayed.slice((page - 1) * pageSize, page * pageSize)
   const pages = buildPages(page, totalPages)
 
   // Scroll to top when page changes
